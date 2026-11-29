@@ -71,28 +71,14 @@ export default function Section05Dresscode({ settings }: Props) {
           </h2>
         </div>
 
-        {/* Fotografía de los novios Novios2 */}
-        <div className="relative flex flex-col items-center justify-center mx-auto pt-1 pb-3">
-          <div className="relative w-full max-w-[290px] sm:max-w-[320px] mx-auto">
-            <Image
-              src="/images/assets/novios-heart-user.webp"
-              alt="Daren y Fabiola"
-              width={1245}
-              height={1089}
-              unoptimized
-              priority
-              className="w-full h-auto object-contain drop-shadow-[0_12px_28px_rgba(0,0,0,0.15)] transition-transform hover:scale-[1.01]"
-            />
-            {/* Sello distintivo con filigrana dorada en la punta del corazón */}
-            <div className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 whitespace-nowrap z-10">
-              <span className="inline-flex items-center px-4 py-1.5 rounded-full bg-gradient-to-r from-[#0E1A29] to-[#1A314D] border border-[#C8A569] font-cinzel text-[10px] sm:text-[10.5px] tracking-widest text-[#E5C388] uppercase font-bold shadow-[0_4px_14px_rgba(0,0,0,0.4)]">
-                {settings.dresscode_subtitle || "VESTIMENTA FORMAL"}
-              </span>
-            </div>
-          </div>
+        {/* Distintivo de Vestimenta Formal */}
+        <div className="pt-1 pb-1">
+          <span className="inline-flex items-center px-5 py-2 rounded-full bg-gradient-to-r from-[#0E1A29] to-[#1A314D] border border-[#C8A569] font-cinzel text-[11px] sm:text-[12px] tracking-[0.2em] text-[#E5C388] uppercase font-bold shadow-[0_4px_14px_rgba(0,0,0,0.3)]">
+            {settings.dresscode_subtitle || "VESTIMENTA FORMAL"}
+          </span>
         </div>
 
-        <p className="font-serif italic text-[16px] sm:text-[17px] text-[#2D3A4B] max-w-xs sm:max-w-sm mx-auto leading-relaxed pt-2">
+        <p className="font-serif italic text-[16px] sm:text-[17px] text-[#2D3A4B] max-w-xs sm:max-w-sm mx-auto leading-relaxed pt-1">
           {settings.dresscode_description ||
             "Nos encantaría que nos acompañaras luciendo tu mejor atuendo para celebrar juntos una noche llena de amor, alegría y elegancia."}
         </p>
