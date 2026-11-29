@@ -17,6 +17,7 @@ import {
   Pencil,
   X,
   Save,
+  Sparkles,
 } from "lucide-react";
 import {
   createInvitation,
@@ -58,6 +59,35 @@ export default function InvitationDashboard({
   const [editGuestNames, setEditGuestNames] = useState<{ id?: string; full_name: string }[]>([]);
   const [editError, setEditError] = useState<string | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
+
+  // Separar de forma inteligente nombres individuales a partir de comas, 'y', '&'
+  function parseIndividualNames(input: string): string[] {
+    if (!input.trim()) return [];
+    // Reemplazar saltos de línea, ' y ', ' Y ', ' e ', ' E ', ' & ' o ',' por un delimitador único '|'
+    const normalized = input
+      .replace(/\s+(?:y|e|&)\s+/gi, "|")
+      .replace(/[,;\n\r]+/g, "|");
+    return normalized
+      .split("|")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+  }
+
+  // Manejar cambio en el nombre de la tarjeta para formulario de creación
+  function handleRecipientNameChange(value: string) {
+    setRecipientName(value);
+    const parsed = parseIndividualNames(value);
+    if (parsed.length > 0) {
+      // Ajustar automáticamente la cantidad de personas si detecta 1 o más
+      const newCount = Math.min(Math.max(parsed.length, 1), 6);
+      setAuthorizedCount(newCount);
+      const newGuestNames: string[] = [];
+      for (let i = 0; i < newCount; i++) {
+        newGuestNames.push(parsed[i] || "");
+      }
+      setGuestNames(newGuestNames);
+    }
+  }
 
   // Manejar cambio en número de personas autorizadas
   function handleCountChange(count: number) {
@@ -167,15 +197,47 @@ export default function InvitationDashboard({
     setEditAuthorizedCount(inv.authorized_count);
     const existingGuests = inv.guests || [];
     const namesList: { id?: string; full_name: string }[] = [];
+    
+    // Si los invitados actuales tienen nombres genéricos ("Acompañante 2", etc.), intentar deducirlos del recipient_name
+    const parsedFromRecipient = parseIndividualNames(inv.recipient_name);
     for (let i = 0; i < inv.authorized_count; i++) {
       if (i < existingGuests.length) {
-        namesList.push({ id: existingGuests[i].id, full_name: existingGuests[i].full_name });
+        const currentName = existingGuests[i].full_name;
+        // Si el nombre guardado es el texto largo de la tarjeta o "Acompañante X", y tenemos un parsed mejor
+        if (
+          (currentName === inv.recipient_name || currentName.toLowerCase().startsWith("acompañante")) &&
+          parsedFromRecipient[i]
+        ) {
+          namesList.push({ id: existingGuests[i].id, full_name: parsedFromRecipient[i] });
+        } else {
+          namesList.push({ id: existingGuests[i].id, full_name: currentName });
+        }
       } else {
-        namesList.push({ full_name: "" });
+        namesList.push({ full_name: parsedFromRecipient[i] || "" });
       }
     }
     setEditGuestNames(namesList);
     setEditError(null);
+  }
+
+  // Manejar cambio en nombre de tarjeta en el modal de edición
+  function handleEditRecipientNameChange(value: string) {
+    setEditRecipientName(value);
+  }
+
+  // Botón para separar inteligentemente en el modal de edición
+  function handleAutoSplitInEdit() {
+    const parsed = parseIndividualNames(editRecipientName);
+    if (parsed.length > 0) {
+      const newCount = Math.min(Math.max(parsed.length, 1), 6);
+      setEditAuthorizedCount(newCount);
+      const updated: { id?: string; full_name: string }[] = [];
+      for (let i = 0; i < newCount; i++) {
+        const existingId = editGuestNames[i]?.id;
+        updated.push({ id: existingId, full_name: parsed[i] || "" });
+      }
+      setEditGuestNames(updated);
+    }
   }
 
   // Cambiar cantidad en modal de edición
@@ -298,14 +360,20 @@ export default function InvitationDashboard({
 
         <form onSubmit={handleCreate} className="space-y-4">
           <div>
-            <label className="block text-xs text-neutral-300 font-medium mb-1.5">
-              Nombre que aparecerá en la tarjeta
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs text-neutral-300 font-medium">
+                Nombre que aparecerá en la tarjeta
+              </label>
+              <span className="text-[11px] text-[#C8A569] flex items-center gap-1 font-medium">
+                <Sparkles className="w-3 h-3" />
+                Detección inteligente con &quot;,&quot; o &quot;y&quot;
+              </span>
+            </div>
             <input
               type="text"
               value={recipientName}
-              onChange={(e) => setRecipientName(e.target.value)}
-              placeholder="Ej. Carlos y María"
+              onChange={(e) => handleRecipientNameChange(e.target.value)}
+              placeholder="Ej. Julio Ramon y Marlene Cano"
               className="w-full bg-[#0A1726] border border-[#C8A569]/30 rounded-xl px-4 py-2.5 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#C8A569] transition"
             />
           </div>
@@ -335,9 +403,31 @@ export default function InvitationDashboard({
 
           {/* Desglose de nombres individuales para confirmación RSVP */}
           <div className="pt-2 border-t border-[#C8A569]/10">
-            <p className="text-xs text-[#C8A569] mb-2 font-medium">
-              Nombres individuales para la lista de asistencia ({authorizedCount}):
-            </p>
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-xs text-[#C8A569] font-medium">
+                Nombres individuales para la lista de asistencia ({authorizedCount}):
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  const parsed = parseIndividualNames(recipientName);
+                  if (parsed.length > 0) {
+                    const newCount = Math.min(Math.max(parsed.length, 1), 6);
+                    setAuthorizedCount(newCount);
+                    const newGuestNames: string[] = [];
+                    for (let i = 0; i < newCount; i++) {
+                      newGuestNames.push(parsed[i] || "");
+                    }
+                    setGuestNames(newGuestNames);
+                  }
+                }}
+                className="text-[11px] text-neutral-400 hover:text-[#C8A569] flex items-center gap-1 transition cursor-pointer"
+                title="Volver a separar nombres desde el título de la tarjeta"
+              >
+                <Sparkles className="w-3 h-3 text-[#C8A569]" />
+                Auto-separar
+              </button>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {guestNames.map((name, idx) => (
                 <input
@@ -585,7 +675,7 @@ export default function InvitationDashboard({
                 <input
                   type="text"
                   value={editRecipientName}
-                  onChange={(e) => setEditRecipientName(e.target.value)}
+                  onChange={(e) => handleEditRecipientNameChange(e.target.value)}
                   placeholder="Ej. Carlos y María"
                   className="w-full bg-[#0A1726] border border-[#C8A569]/30 rounded-xl px-4 py-2.5 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#C8A569] transition"
                   required
@@ -618,9 +708,20 @@ export default function InvitationDashboard({
 
               {/* Nombres individuales para asistencia */}
               <div className="pt-2 border-t border-[#C8A569]/10">
-                <p className="text-xs text-[#C8A569] mb-2 font-medium">
-                  Nombres individuales para la lista de asistencia ({editAuthorizedCount}):
-                </p>
+                <div className="flex items-center justify-between mb-2">
+                  <p className="text-xs text-[#C8A569] font-medium">
+                    Nombres individuales para la lista de asistencia ({editAuthorizedCount}):
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleAutoSplitInEdit}
+                    className="text-[11px] text-neutral-400 hover:text-[#C8A569] flex items-center gap-1 transition cursor-pointer"
+                    title="Separar nombres individuales basados en comas o 'y'"
+                  >
+                    <Sparkles className="w-3 h-3 text-[#C8A569]" />
+                    Auto-separar
+                  </button>
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {editGuestNames.map((guest, idx) => (
                     <div key={idx} className="space-y-1">
