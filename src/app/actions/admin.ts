@@ -276,35 +276,78 @@ export async function updateInvitation(
   payload: {
     recipient_name: string;
     authorized_count: number;
-    is_active: boolean;
+    is_active?: boolean;
     guest_names?: { id?: string; full_name: string }[];
   }
 ) {
   const supabase = createAdminClient();
 
+  // 1. Actualizar datos de la invitación
+  const updateData: { recipient_name: string; authorized_count: number; updated_at: string; is_active?: boolean } = {
+    recipient_name: payload.recipient_name.trim(),
+    authorized_count: payload.authorized_count,
+    updated_at: new Date().toISOString(),
+  };
+
+  if (typeof payload.is_active === "boolean") {
+    updateData.is_active = payload.is_active;
+  }
+
   const { error: invError } = await supabase
     .from("invitations")
-    .update({
-      recipient_name: payload.recipient_name.trim(),
-      authorized_count: payload.authorized_count,
-      is_active: payload.is_active,
-      updated_at: new Date().toISOString(),
-    })
+    .update(updateData)
     .eq("id", invitationId);
 
   if (invError) {
     return { success: false, error: invError.message };
   }
 
-  // Actualizar nombres de invitados si se proporcionan
+  // 2. Obtener invitados actuales
+  const { data: existingGuests } = await supabase
+    .from("guests")
+    .select("id, full_name")
+    .eq("invitation_id", invitationId)
+    .order("created_at", { ascending: true });
+
+  const currentGuests = existingGuests || [];
+
+  // Actualizar o crear invitados según el nuevo authorized_count y los nombres proporcionados
   if (payload.guest_names) {
-    for (const g of payload.guest_names) {
-      if (g.id) {
+    for (let i = 0; i < payload.authorized_count; i++) {
+      const gItem = payload.guest_names[i];
+      const name = gItem?.full_name?.trim() || (i === 0 ? payload.recipient_name.trim() : `Acompañante ${i + 1}`);
+
+      if (i < currentGuests.length) {
+        // Actualizar invitado existente
         await supabase
           .from("guests")
-          .update({ full_name: g.full_name.trim() })
-          .eq("id", g.id);
+          .update({ full_name: name })
+          .eq("id", currentGuests[i].id);
+      } else {
+        // Crear nuevo invitado si la cantidad aumentó
+        const { data: newGuest } = await supabase
+          .from("guests")
+          .insert({
+            invitation_id: invitationId,
+            full_name: name,
+          })
+          .select()
+          .single();
+
+        if (newGuest) {
+          await supabase.from("rsvp_responses").insert({
+            guest_id: newGuest.id,
+            status: "pending",
+          });
+        }
       }
+    }
+
+    // Si se redujo el authorized_count, eliminar los sobrantes (a partir del índice authorized_count)
+    if (currentGuests.length > payload.authorized_count) {
+      const guestsToDelete = currentGuests.slice(payload.authorized_count);
+      const deleteIds = guestsToDelete.map((g) => g.id);
+      await supabase.from("guests").delete().in("id", deleteIds);
     }
   }
 

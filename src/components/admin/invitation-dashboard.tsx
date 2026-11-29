@@ -14,9 +14,13 @@ import {
   Search,
   Loader2,
   AlertCircle,
+  Pencil,
+  X,
+  Save,
 } from "lucide-react";
 import {
   createInvitation,
+  updateInvitation,
   toggleInvitationStatus,
   regenerateInvitationToken,
 } from "@/app/actions/admin";
@@ -46,6 +50,14 @@ export default function InvitationDashboard({
   const [guestNames, setGuestNames] = useState<string[]>(["", ""]);
   const [formError, setFormError] = useState<string | null>(null);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
+
+  // Estado para el modal de edición
+  const [editingInv, setEditingInv] = useState<Invitation | null>(null);
+  const [editRecipientName, setEditRecipientName] = useState("");
+  const [editAuthorizedCount, setEditAuthorizedCount] = useState<number>(1);
+  const [editGuestNames, setEditGuestNames] = useState<{ id?: string; full_name: string }[]>([]);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   // Manejar cambio en número de personas autorizadas
   function handleCountChange(count: number) {
@@ -146,6 +158,95 @@ export default function InvitationDashboard({
         );
       }
     });
+  }
+
+  // Abrir modal de edición
+  function handleOpenEdit(inv: Invitation) {
+    setEditingInv(inv);
+    setEditRecipientName(inv.recipient_name);
+    setEditAuthorizedCount(inv.authorized_count);
+    const existingGuests = inv.guests || [];
+    const namesList: { id?: string; full_name: string }[] = [];
+    for (let i = 0; i < inv.authorized_count; i++) {
+      if (i < existingGuests.length) {
+        namesList.push({ id: existingGuests[i].id, full_name: existingGuests[i].full_name });
+      } else {
+        namesList.push({ full_name: "" });
+      }
+    }
+    setEditGuestNames(namesList);
+    setEditError(null);
+  }
+
+  // Cambiar cantidad en modal de edición
+  function handleEditCountChange(count: number) {
+    setEditAuthorizedCount(count);
+    const newNames = [...editGuestNames];
+    while (newNames.length < count) {
+      newNames.push({ full_name: "" });
+    }
+    setEditGuestNames(newNames.slice(0, count));
+  }
+
+  // Guardar edición
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingInv) return;
+    if (!editRecipientName.trim()) {
+      setEditError("Por favor ingresa el nombre que aparecerá en la tarjeta.");
+      return;
+    }
+    setEditError(null);
+    setIsSavingEdit(true);
+
+    try {
+      const res = await updateInvitation(editingInv.id, {
+        recipient_name: editRecipientName.trim(),
+        authorized_count: editAuthorizedCount,
+        guest_names: editGuestNames,
+      });
+
+      if (res.success) {
+        // Actualizar estado local
+        setInvitations((prev) =>
+          prev.map((i) => {
+            if (i.id === editingInv.id) {
+              const updatedGuests = editGuestNames.map((g, idx) => ({
+                id: g.id || `temp-${idx}`,
+                full_name: g.full_name.trim() || (idx === 0 ? editRecipientName.trim() : `Acompañante ${idx + 1}`),
+                rsvp_status: (i.guests && i.guests[idx]?.rsvp_status) || "pending",
+                dietary_notes: i.guests && i.guests[idx]?.dietary_notes,
+                table_id: i.guests && i.guests[idx]?.table_id,
+                table_name: i.guests && i.guests[idx]?.table_name,
+              }));
+              return {
+                ...i,
+                recipient_name: editRecipientName.trim(),
+                authorized_count: editAuthorizedCount,
+                guests: updatedGuests,
+              };
+            }
+            return i;
+          })
+        );
+        // Actualizar estadísticas de invitados
+        const countDiff = editAuthorizedCount - editingInv.authorized_count;
+        if (countDiff !== 0) {
+          setStats((prev) => ({
+            ...prev,
+            totalGuests: prev.totalGuests + countDiff,
+            pendingGuests: Math.max(0, prev.pendingGuests + countDiff),
+          }));
+        }
+        setEditingInv(null);
+      } else {
+        setEditError(res.error || "Error al actualizar la invitación.");
+      }
+    } catch {
+      setEditError("Ocurrió un error inesperado al guardar los cambios.");
+    } finally {
+      setIsSavingEdit(false);
+    }
   }
 
   // Filtrar invitaciones por búsqueda
@@ -342,15 +443,27 @@ export default function InvitationDashboard({
                       </div>
                     </div>
 
-                    {/* Ver invitación previa */}
-                    <Link
-                      href={`/i/${inv.token}`}
-                      target="_blank"
-                      className="p-2 rounded-lg bg-[#0A1726] hover:bg-[#C8A569]/10 text-neutral-300 hover:text-[#C8A569] transition"
-                      title="Previsualizar Invitación"
-                    >
-                      <Eye className="w-4 h-4" />
-                    </Link>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {/* Botón Editar (Lápiz) */}
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(inv)}
+                        className="p-2 rounded-lg bg-[#0A1726] hover:bg-[#C8A569]/10 text-neutral-300 hover:text-[#C8A569] transition cursor-pointer"
+                        title="Modificar nombre de la tarjeta e invitados"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+
+                      {/* Ver invitación previa */}
+                      <Link
+                        href={`/i/${inv.token}`}
+                        target="_blank"
+                        className="p-2 rounded-lg bg-[#0A1726] hover:bg-[#C8A569]/10 text-neutral-300 hover:text-[#C8A569] transition"
+                        title="Previsualizar Invitación"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </Link>
+                    </div>
                   </div>
 
                   {/* Nombres de personas autorizadas */}
@@ -433,6 +546,135 @@ export default function InvitationDashboard({
           )}
         </div>
       </div>
+
+      {/* ============================================================================== */}
+      {/* MODAL DE EDICIÓN DE INVITACIÓN                                                  */}
+      {/* ============================================================================== */}
+      {editingInv && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-[#10243B] border border-[#C8A569]/40 rounded-2xl w-full max-w-lg p-5 sm:p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+            {/* Cabecera del modal */}
+            <div className="flex items-center justify-between pb-3 border-b border-[#C8A569]/20 mb-4">
+              <div className="flex items-center gap-2 text-white">
+                <Pencil className="w-5 h-5 text-[#C8A569]" />
+                <h3 className="text-base font-semibold">Editar invitación</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingInv(null)}
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Error si ocurre */}
+            {editError && (
+              <div className="mb-4 p-3 bg-red-950/60 border border-red-500/40 rounded-lg text-xs text-red-200 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+                <span>{editError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveEdit} className="space-y-4">
+              {/* Nombre de la tarjeta */}
+              <div>
+                <label className="block text-xs text-neutral-300 font-medium mb-1.5">
+                  Nombre que aparecerá en la tarjeta
+                </label>
+                <input
+                  type="text"
+                  value={editRecipientName}
+                  onChange={(e) => setEditRecipientName(e.target.value)}
+                  placeholder="Ej. Carlos y María"
+                  className="w-full bg-[#0A1726] border border-[#C8A569]/30 rounded-xl px-4 py-2.5 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#C8A569] transition"
+                  required
+                />
+              </div>
+
+              {/* Cantidad de personas autorizadas */}
+              <div>
+                <label className="block text-xs text-neutral-300 font-medium mb-2">
+                  Cantidad de personas autorizadas
+                </label>
+                <div className="flex items-center gap-4">
+                  {[1, 2, 3, 4, 5, 6].map((count) => (
+                    <label
+                      key={count}
+                      className="flex items-center gap-1.5 cursor-pointer text-sm text-neutral-300"
+                    >
+                      <input
+                        type="radio"
+                        name="edit_authorized_count"
+                        checked={editAuthorizedCount === count}
+                        onChange={() => handleEditCountChange(count)}
+                        className="accent-[#C8A569] w-4 h-4 cursor-pointer"
+                      />
+                      <span>{count}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* Nombres individuales para asistencia */}
+              <div className="pt-2 border-t border-[#C8A569]/10">
+                <p className="text-xs text-[#C8A569] mb-2 font-medium">
+                  Nombres individuales para la lista de asistencia ({editAuthorizedCount}):
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {editGuestNames.map((guest, idx) => (
+                    <div key={idx} className="space-y-1">
+                      <label className="block text-[11px] text-neutral-400">
+                        Invitado {idx + 1}
+                      </label>
+                      <input
+                        type="text"
+                        value={guest.full_name}
+                        onChange={(e) => {
+                          const updated = [...editGuestNames];
+                          updated[idx] = { ...updated[idx], full_name: e.target.value };
+                          setEditGuestNames(updated);
+                        }}
+                        placeholder={`Invitado ${idx + 1}`}
+                        className="w-full bg-[#0A1726]/80 border border-neutral-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-neutral-600 focus:outline-none focus:border-[#C8A569]"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Botones de acción modal */}
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#C8A569]/20">
+                <button
+                  type="button"
+                  onClick={() => setEditingInv(null)}
+                  disabled={isSavingEdit}
+                  className="px-4 py-2 text-xs rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingEdit}
+                  className="flex items-center gap-1.5 px-4 py-2 text-xs rounded-xl bg-gradient-to-r from-[#E5C388] to-[#C8A569] hover:from-[#D4B075] hover:to-[#B89456] text-[#10243B] font-semibold transition cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingEdit ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Guardando...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-3.5 h-3.5" />
+                      <span>Guardar cambios</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
