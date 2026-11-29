@@ -232,21 +232,42 @@ export async function createInvitation(payload: {
     return { success: false, error: `Error al crear invitación: ${invError?.message}` };
   }
 
-  // 2. Insertar personas individuales asociadas
-  const guestsToInsert = payload.guest_names
-    .filter((name) => name.trim().length > 0)
-    .map((name) => ({
-      invitation_id: invitation.id,
-      full_name: name.trim(),
-    }));
+  // Función auxiliar para separar nombres por ',', 'y', 'e', '&'
+  function parseNames(input: string): string[] {
+    if (!input.trim()) return [];
+    return input
+      .replace(/\s+(?:y|e|&)\s+/gi, "|")
+      .replace(/[,;\n\r]+/g, "|")
+      .split("|")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+  }
 
-  // Si no se proporcionaron nombres suficientes, rellenar con nombres genéricos
-  while (guestsToInsert.length < payload.authorized_count) {
-    const index = guestsToInsert.length + 1;
-    guestsToInsert.push({
-      invitation_id: invitation.id,
-      full_name: index === 1 ? payload.recipient_name.trim() : `Acompañante ${index}`,
-    });
+  // 2. Insertar personas individuales asociadas
+  const parsedFromRecipient = parseNames(payload.recipient_name);
+  const providedNames = (payload.guest_names || []).map((n) => n.trim());
+
+  const guestsToInsert: { invitation_id: string; full_name: string }[] = [];
+  for (let i = 0; i < payload.authorized_count; i++) {
+    // Si viene un nombre explícito válido y no es vacío, usarlo
+    if (providedNames[i] && providedNames[i].length > 0) {
+      guestsToInsert.push({
+        invitation_id: invitation.id,
+        full_name: providedNames[i],
+      });
+    } else if (parsedFromRecipient[i] && parsedFromRecipient[i].length > 0) {
+      // Si no se proveyó en el input pero se puede extraer del título
+      guestsToInsert.push({
+        invitation_id: invitation.id,
+        full_name: parsedFromRecipient[i],
+      });
+    } else {
+      // Si no hay más nombres, usar genérico
+      guestsToInsert.push({
+        invitation_id: invitation.id,
+        full_name: i === 0 ? payload.recipient_name.trim() : `Acompañante ${i + 1}`,
+      });
+    }
   }
 
   const { data: insertedGuests, error: guestError } = await supabase
@@ -386,6 +407,75 @@ export async function regenerateInvitationToken(invitationId: string) {
 
   revalidatePath("/admin");
   return { success: true, token: newToken };
+}
+
+/**
+ * Corrige y separa automáticamente los nombres individuales de todas las invitaciones
+ * que actualmente tengan nombres genéricos ("Acompañante X" o el título completo de la tarjeta).
+ */
+export async function autoFixAllInvitationGuests() {
+  const supabase = createAdminClient();
+
+  // Función auxiliar para separar nombres por ',', 'y', 'e', '&'
+  function parseNames(input: string): string[] {
+    if (!input.trim()) return [];
+    return input
+      .replace(/\s+(?:y|e|&)\s+/gi, "|")
+      .replace(/[,;\n\r]+/g, "|")
+      .split("|")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+  }
+
+  // 1. Obtener todas las invitaciones con sus invitados
+  const { data: invitations, error } = await supabase
+    .from("invitations")
+    .select(`
+      id,
+      recipient_name,
+      authorized_count,
+      guests (
+        id,
+        full_name,
+        created_at
+      )
+    `);
+
+  if (error || !invitations) {
+    return { success: false, error: error?.message || "No se pudieron obtener las invitaciones" };
+  }
+
+  let fixedCount = 0;
+
+  for (const inv of invitations) {
+    const parsed = parseNames(inv.recipient_name);
+    // Si la tarjeta tiene nombres separables
+    if (parsed.length > 1) {
+      const guests = (inv.guests || []).sort(
+        (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      );
+
+      // Si los invitados actuales necesitan corrección (tienen "Acompañante" o el nombre completo)
+      const needsFix = guests.some(
+        (g) => g.full_name.toLowerCase().startsWith("acompañante") || g.full_name === inv.recipient_name
+      );
+
+      if (needsFix) {
+        for (let i = 0; i < guests.length; i++) {
+          if (parsed[i]) {
+            await supabase
+              .from("guests")
+              .update({ full_name: parsed[i] })
+              .eq("id", guests[i].id);
+          }
+        }
+        fixedCount++;
+      }
+    }
+  }
+
+  revalidatePath("/admin");
+  return { success: true, fixedCount };
 }
 
 // ==============================================================================

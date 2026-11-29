@@ -24,6 +24,8 @@ import {
   updateInvitation,
   toggleInvitationStatus,
   regenerateInvitationToken,
+  autoFixAllInvitationGuests,
+  getInvitations,
 } from "@/app/actions/admin";
 import { DashboardStats, Invitation, WeddingSettings } from "@/types/wedding";
 
@@ -60,7 +62,29 @@ export default function InvitationDashboard({
   const [editError, setEditError] = useState<string | null>(null);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
-  // Separar de forma inteligente nombres individuales a partir de comas, 'y', '&'
+  const [isFixing, setIsFixing] = useState(false);
+
+  // Corregir masivamente todas las invitaciones creadas anteriormente con nombres genéricos
+  async function handleFixAllExisting() {
+    if (!confirm("¿Deseas autodetectar y separar los nombres individuales en todas las invitaciones existentes que tengan 'Acompañante' o el nombre completo?")) {
+      return;
+    }
+    setIsFixing(true);
+    try {
+      const res = await autoFixAllInvitationGuests();
+      if (res.success) {
+        const refreshed = await getInvitations();
+        setInvitations(refreshed);
+        alert(`¡Listo! Se actualizaron correctamente ${res.fixedCount} invitaciones.`);
+      } else {
+        alert(res.error || "Ocurrió un error.");
+      }
+    } catch {
+      alert("Error al actualizar las invitaciones.");
+    } finally {
+      setIsFixing(false);
+    }
+  }
   function parseIndividualNames(input: string): string[] {
     if (!input.trim()) return [];
     // Reemplazar saltos de línea, ' y ', ' Y ', ' e ', ' E ', ' & ' o ',' por un delimitador único '|'
@@ -467,6 +491,20 @@ export default function InvitationDashboard({
           <h2 className="text-sm font-semibold text-white tracking-wide">
             Lista de invitados ({filteredInvitations.length})
           </h2>
+          <button
+            type="button"
+            onClick={handleFixAllExisting}
+            disabled={isFixing}
+            className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#0A1726] border border-[#C8A569]/30 hover:border-[#C8A569] text-xs text-[#E5C388] transition cursor-pointer disabled:opacity-50"
+            title="Separar nombres individuales en las tarjetas ya creadas con 'y' o ','"
+          >
+            {isFixing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5 text-[#C8A569]" />
+            )}
+            <span>Auto-organizar existentes</span>
+          </button>
         </div>
 
         {/* Buscador */}
